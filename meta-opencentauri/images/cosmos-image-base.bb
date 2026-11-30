@@ -50,6 +50,7 @@ CORE_IMAGE_EXTRA_INSTALL += "\
     afc \
     tmc-autotune \
     git \
+    tailscale \
     moonraker-timelapse \
 "
 

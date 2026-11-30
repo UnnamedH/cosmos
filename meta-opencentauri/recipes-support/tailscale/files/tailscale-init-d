@@ -1,0 +1,63 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          tailscale
+# Required-Start:    $local_fs $remote_fs $network
+# Required-Stop:     $local_fs $remote_fs $network
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Tailscale VPN daemon
+### END INIT INFO
+
+TAILSCALED="/usr/sbin/tailscaled"
+PIDFILE="/var/run/tailscaled.pid"
+# /data is the persistent ext4 partition on the eMMC image; fall back to /var/lib otherwise
+if [ -d /data ] && [ -w /data ]; then
+    STATE_DIR="/data/tailscale"
+else
+    STATE_DIR="/var/lib/tailscale"
+fi
+SOCKET_DIR="/var/run/tailscale"
+SOCKET="$SOCKET_DIR/tailscaled.sock"
+
+case "$1" in
+    start)
+        echo "Starting tailscaled..."
+        modprobe tun 2>/dev/null
+        mkdir -p "$STATE_DIR" "$SOCKET_DIR"
+        # Keep memory use down on the resource-limited mainboard
+        export GOMEMLIMIT=40MiB
+        export GOGC=50
+        # --no-logs-no-support: don't upload logs to Tailscale (COSMOS minimises outgoing traffic)
+        start-stop-daemon -S -b -m -p $PIDFILE \
+            -x $TAILSCALED -- \
+            --state="$STATE_DIR/tailscaled.state" \
+            --socket="$SOCKET" \
+            --no-logs-no-support
+        sleep 1
+        [ -r $PIDFILE ] && echo 800 > /proc/$(cat $PIDFILE)/oom_score_adj
+        ;;
+    stop)
+        echo "Stopping tailscaled..."
+        start-stop-daemon -K -p $PIDFILE -R 10
+        rm -f $PIDFILE
+        ;;
+    restart|force-reload)
+        $0 stop
+        sleep 1
+        $0 start
+        ;;
+    status)
+        if [ -f $PIDFILE ] && kill -0 $(cat $PIDFILE) 2>/dev/null; then
+            echo "tailscaled is running (PID $(cat $PIDFILE))"
+        else
+            echo "tailscaled is not running"
+            exit 1
+        fi
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status}"
+        exit 1
+        ;;
+esac
+
+exit 0
